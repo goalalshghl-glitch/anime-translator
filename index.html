@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مترجم الأنمي</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e9ecf2;--mut:#9aa3b2;--acc:#f2b84b;--sub:28px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",Tahoma,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}
+h1{margin:0 0 4px;font-size:24px}h1 span{color:var(--acc)}
+.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+label{font-size:14px;color:var(--mut)}
+select,input[type=text]{background:#0f1115;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit}
+button{background:var(--acc);color:#1a1300;border:0;border-radius:9px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+button.sec{background:#262b36;color:var(--txt)}
+button:disabled{opacity:.45;cursor:default}
+.tabs{display:flex;gap:8px;margin-top:16px}
+.tabs button{background:#262b36;color:var(--txt)}
+.tabs button.on{background:var(--acc);color:#1a1300}
+#player{position:relative;background:#000;border-radius:12px;overflow:hidden;margin-top:12px;display:none}
+#player:fullscreen{border-radius:0;display:flex;align-items:center}
+#vid{width:100%;max-height:70vh;display:block}
+#player:fullscreen #vid{max-height:100vh;height:100%}
+.sub{position:absolute;left:0;right:0;bottom:56px;text-align:center;pointer-events:none;padding:0 4%}
+.sub b{display:inline-block;background:rgba(0,0,0,.62);color:#fff;font-size:var(--sub);line-height:1.5;padding:4px 14px;border-radius:8px;font-weight:700;text-shadow:0 2px 3px #000}
+.sub b:empty{display:none}
+#liveBox{min-height:110px;display:flex;align-items:center;justify-content:center;text-align:center;background:#000;border-radius:12px;margin-top:12px;padding:16px}
+#liveBox b{font-size:var(--sub);line-height:1.5}
+.bar{height:8px;background:#262b36;border-radius:9px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#status{margin-top:8px;font-size:14px;color:var(--mut)}
+.hide{display:none!important}
+small.en{display:block;font-size:14px;color:#bbb;font-weight:400}
+details{margin-top:8px}code{background:#0f1115;padding:2px 6px;border-radius:5px;direction:ltr;display:inline-block}
+</style>
+</head>
+<body>
+<main>
+<h1>مترجم <span>الأنمي</span> — ياباني ← عربي</h1>
+<div class="mut">مجاني ويشتغل على جهازك. أول مرة بس ينزل النماذج، وبعدها تكون محفوظة.</div>
+
+<div class="card">
+  <div class="row">
+    <label>الدقة
+      <select id="quality">
+        <option value="small">دقيق (أنصح فيه)</option>
+        <option value="base">سريع (للأجهزة الضعيفة)</option>
+      </select></label>
+    <label>المترجم
+      <select id="engine">
+        <option value="browser">داخل المتصفح (فصحى)</option>
+        <option value="light">خفيف للجوال (فصحى)</option>
+        <option value="ollama">Ollama على جهازك (أدق)</option>
+      </select></label>
+    <label id="dialWrap" class="hide">اللهجة
+      <select id="dialect"><option value="msa">فصحى</option><option value="saudi">سعودي</option></select></label>
+    <label id="modelWrap" class="hide">موديل Ollama <input type="text" id="omodel" value="qwen3:8b" size="10"></label>
+    <label>حجم الخط
+      <select id="fsize"><option>22</option><option selected>28</option><option>34</option><option>42</option></select></label>
+    <label><input type="checkbox" id="showEn"> أظهر الإنجليزي</label>
+  </div>
+  <details id="ollamaHelp" class="hide mut"><summary>طريقة تشغيل Ollama مع الصفحة</summary>
+    افتح CMD واكتب مرة وحدة: <code>setx OLLAMA_ORIGINS "*"</code> بعدين اقفل Ollama من شريط المهام وشغله من جديد.
+  </details>
+  <div class="bar"><i id="prog"></i></div>
+  <div id="status">جاهز. اختر الطريقة تحت.</div>
+</div>
+
+<div class="tabs">
+  <button id="tFile" class="on">ملف من جهازك (بدون تأخير)</button>
+  <button id="tLive">من موقع / تبويب ثاني</button>
+</div>
+
+<section id="secFile" class="card">
+  <div class="row">
+    <input type="file" id="file" accept="video/*,.mkv,audio/*,.m4a" multiple>
+    <label><input type="checkbox" id="autoPause" checked> وقّف الحلقة لحظة إذا الترجمة ما جهزت</label>
+    <button class="sec" id="fsBtn" disabled>ملء الشاشة</button>
+    <button class="sec" id="srtBtn" disabled>حفظ ملف الترجمة SRT</button>
+  </div>
+  <div class="mut" id="fileInfo">الصفحة تترجم الحلقة قدّام قبل ما توصلها، فالترجمة تطلع مع الكلام بالضبط.</div>
+  <details class="mut" id="iosHelp"><summary>الحلقة كبيرة؟ (طريقة الآيفون)</summary>
+    افتح تطبيق <b>الاختصارات</b> ← اختصار جديد ← أضف «ترميز الوسائط» (Encode Media) وفعّل <b>«صوت فقط»</b> ← بعده «حفظ الملف». سمّه «استخراج الصوت» وفعّل «إظهار في ورقة المشاركة».
+    بعدها من تطبيق الملفات: اضغط مطولاً على الحلقة ← مشاركة ← «استخراج الصوت». يطلع ملف صوت صغير، اختره مع الحلقة هنا.
+  </details>
+  <div id="player">
+    <video id="vid" controls playsinline controlsList="nofullscreen"></video>
+    <div class="sub"><b id="subF"></b></div>
+  </div>
+</section>
+
+<section id="secLive" class="card hide">
+  <div class="row">
+    <button id="liveStart">ابدأ</button>
+    <button class="sec" id="liveStop" disabled>وقف</button>
+    <button class="sec" id="pipBtn" disabled>شريط ترجمة عائم فوق الحلقة</button>
+  </div>
+  <div class="mut" style="margin-top:8px">اضغط ابدأ ← اختر تبويب الأنمي ← علّم على <b>«مشاركة صوت التبويب»</b> ← مشاركة. بعدها اضغط «شريط عائم» وحطه تحت الحلقة.
+  بهالطريقة فيه تأخير ثانية لثانيتين، وإذا تبي صفر تأخير نزّل الحلقة واستخدم طريقة الملف.</div>
+  <div id="liveBox"><b id="subL"></b></div>
+</section>
+</main>
+
+<script type="text/plain" id="workerSrc">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+env.allowLocalModels = false;
+let asr = null, mt = null, cfg = null, chain = Promise.resolve();
+const post = m => self.postMessage(m);
+const prog = label => p => { if (p.status === 'progress' && p.total) post({ type: 'progress', label, loaded: p.loaded, total: p.total, file: p.file }); };
+const JUNK = /(thank(s| you) for watching|subscribe|subtitles by|amara\.org|please like|see you next time|♪+$)/i;
+
+async function gpu() { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; } }
+
+async function load(c) {
+  cfg = c;
+  const g = await gpu();
+  const id = c.quality === 'base' ? 'onnx-community/whisper-base' : 'onnx-community/whisper-small';
+  const opt = g ? { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' } } : { dtype: 'q8' };
+  asr = await pipeline('automatic-speech-recognition', id, { ...opt, progress_callback: prog('نموذج الاستماع') });
+  if (c.engine === 'light' && !mt)
+    mt = await pipeline('translation', 'Xenova/opus-mt-en-ar', { dtype: 'q8', progress_callback: prog('نموذج الترجمة') });
+  if (c.engine === 'browser' && !mt)
+    mt = await pipeline('translation', 'Xenova/nllb-200-distilled-600M', { dtype: 'q8', progress_callback: prog('نموذج الترجمة') });
+  post({ type: 'ready', gpu: g });
+}
+
+async function ollama(text, prev) {
+  const style = cfg.dialect === 'saudi' ? 'بلهجة سعودية طبيعية' : 'بالعربية الفصحى البسيطة';
+  const sys = `أنت مترجم ترجمات أنمي. ترجم الجملة الإنجليزية ${style}، قصيرة وتناسب الترجمة على الشاشة، وحافظ على مشاعر المتكلم. اكتب الترجمة فقط بدون أي شرح.` + (prev ? `\nالجملة اللي قبلها للسياق فقط: ${prev}` : '');
+  const r = await fetch(cfg.ollamaUrl + '/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: cfg.ollamaModel, stream: false, think: false, options: { temperature: 0.2 },
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: text }] })
+  });
+  if (!r.ok) throw new Error('Ollama رد بخطأ ' + r.status);
+  const j = await r.json();
+  return (j.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+}
+
+let lastEn = '';
+async function job({ id, audio, offset, dur }) {
+  const out = await asr(audio, { language: 'japanese', task: 'translate', return_timestamps: true });
+  let segs = (out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, dur], text: out.text }])
+    .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: (c.text || '').trim() }))
+    .filter(x => x.en && /[a-z]/i.test(x.en) && !JUNK.test(x.en));
+  segs = segs.filter((x, i) => i === 0 || x.en !== segs[i - 1].en);
+  if (segs.length) {
+    if (cfg.engine === 'ollama') {
+      for (const x of segs) { x.ar = await ollama(x.en, lastEn); lastEn = x.en; }
+    } else if (cfg.engine === 'light') {
+      const r = await mt(segs.map(x => '>>ara<< ' + x.en), { max_new_tokens: 128 });
+      (Array.isArray(r) ? r : [r]).forEach((t, i) => segs[i].ar = t.translation_text.replace(/^>>\w+<<\s*/, ''));
+    } else {
+      const r = await mt(segs.map(x => x.en), { src_lang: 'eng_Latn', tgt_lang: 'arb_Arab', max_new_tokens: 128 });
+      (Array.isArray(r) ? r : [r]).forEach((t, i) => segs[i].ar = t.translation_text);
+    }
+  }
+  post({ type: 'result', id, segs });
+}
+
+self.onmessage = e => {
+  const m = e.data;
+  chain = chain.then(async () => {
+    try {
+      if (m.type === 'load') await load(m.cfg);
+      else if (m.type === 'cfg') cfg = { ...cfg, ...m.cfg };
+      else if (m.type === 'job') await job(m);
+    } catch (err) { post({ type: 'error', id: m.id, msg: String(err && err.message || err) }); }
+  });
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = 16000;
+let worker = null, ready = false, loadingP = null, jobId = 0;
+const pending = new Map();
+const progFiles = {};
+
+function setStatus(t) { $('status').textContent = t; }
+function cfg() {
+  return { quality: $('quality').value, engine: $('engine').value, dialect: $('dialect').value,
+           ollamaModel: $('omodel').value.trim() || 'qwen3:8b', ollamaUrl: 'http://localhost:11434' };
+}
+
+// ---------- settings UI ----------
+function syncUI() {
+  const o = $('engine').value === 'ollama';
+  ['dialWrap', 'modelWrap', 'ollamaHelp'].forEach(i => $(i).classList.toggle('hide', !o));
+  document.documentElement.style.setProperty('--sub', $('fsize').value + 'px');
+}
+['engine', 'fsize'].forEach(i => $(i).onchange = syncUI);
+['quality', 'engine'].forEach(i => $(i).addEventListener('change', () => { if (worker) { worker.terminate(); worker = null; ready = false; loadingP = null; setStatus('تغيّر الإعداد، بيتجهز من جديد أول ما تبدأ.'); } }));
+['dialect', 'omodel'].forEach(i => $(i).addEventListener('change', () => worker && worker.postMessage({ type: 'cfg', cfg: cfg() })));
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (IOS) { $('quality').value = 'base'; $('engine').value = 'light'; }
+if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) $('tLive').classList.add('hide');
+try { const s = JSON.parse(localStorage.getItem('animeTr') || '{}'); for (const k in s) if ($(k)) { if ($(k).type === 'checkbox') $(k).checked = s[k]; else $(k).value = s[k]; } } catch {}
+document.querySelectorAll('select,input[type=text],input[type=checkbox]').forEach(el => el.addEventListener('change', () => {
+  try { const s = {}; ['quality', 'engine', 'dialect', 'omodel', 'fsize', 'showEn', 'autoPause'].forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('animeTr', JSON.stringify(s)); } catch {}
+}));
+syncUI();
+
+// ---------- worker ----------
+function ensureWorker() {
+  if (loadingP) return loadingP;
+  if (!window.Worker || !window.caches) throw new Error('المتصفح هذا ما يدعم الصفحة');
+  const url = URL.createObjectURL(new Blob([$('workerSrc').textContent], { type: 'text/javascript' }));
+  worker = new Worker(url, { type: 'module' });
+  loadingP = new Promise((res, rej) => {
+    worker.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'progress') {
+        progFiles[m.file] = [m.loaded, m.total];
+        let a = 0, b = 0; for (const k in progFiles) { a += progFiles[k][0]; b += progFiles[k][1]; }
+        $('prog').style.width = (100 * a / b).toFixed(1) + '%';
+        setStatus(`ينزل ${m.label}… ${(a / 1048576).toFixed(0)} / ${(b / 1048576).toFixed(0)} MB (أول مرة بس)`);
+      } else if (m.type === 'ready') {
+        ready = true; $('prog').style.width = '100%';
+        setStatus(m.gpu ? 'جاهز ✓ (يستخدم كرت الشاشة)' : 'جاهز ✓ (بدون كرت شاشة، بيكون أبطأ شوي — جرّب «سريع» لو تأخر)');
+        res();
+      } else if (m.type === 'result') {
+        const p = pending.get(m.id); pending.delete(m.id); p && p.res(m.segs);
+      } else if (m.type === 'error') {
+        if (m.id != null && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); p.rej(new Error(m.msg)); }
+        else { setStatus('صار خطأ: ' + m.msg); rej(new Error(m.msg)); loadingP = null; }
+      }
+    };
+    worker.onerror = e => { setStatus('ما قدر يشغل المترجم: ' + (e.message || 'تأكد إن الإنترنت شغال أول مرة، واستخدم كروم')); rej(e); loadingP = null; };
+  });
+  setStatus('يجهز النماذج…');
+  worker.postMessage({ type: 'load', cfg: cfg() });
+  return loadingP;
+}
+function runJob(audio, offset) {
+  const id = ++jobId;
+  return new Promise((res, rej) => {
+    pending.set(id, { res, rej });
+    worker.postMessage({ type: 'job', id, audio, offset, dur: audio.length / SR }, [audio.buffer]);
+  });
+}
+function rms(x, a = 0, b = x.length) { let s = 0; for (let i = a; i < b; i++) s += x[i] * x[i]; return Math.sqrt(s / Math.max(1, b - a)); }
+function render(el, seg) {
+  if (!seg) { el.textContent = ''; return; }
+  el.innerHTML = '';
+  el.append(seg.ar || seg.en);
+  if ($('showEn').checked) { const s = document.createElement('small'); s.className = 'en'; s.textContent = seg.en; el.append(s); }
+}
+
+// ---------- tabs ----------
+$('tFile').onclick = () => { $('tFile').classList.add('on'); $('tLive').classList.remove('on'); $('secFile').classList.remove('hide'); $('secLive').classList.add('hide'); };
+$('tLive').onclick = () => { $('tLive').classList.add('on'); $('tFile').classList.remove('on'); $('secLive').classList.remove('hide'); $('secFile').classList.add('hide'); };
+
+// ---------- FILE MODE (zero delay: translate ahead of playback) ----------
+let F = null; // {audio, wins, segs}
+const vid = $('vid');
+let track = null;
+function newTrack() {
+  if (track) { track.mode = 'disabled'; }
+  track = vid.addTextTrack('subtitles', 'عربي', 'ar');
+  track.mode = IOS ? 'showing' : 'hidden';
+}
+if (IOS) document.querySelector('#player .sub').classList.add('hide');
+$('file').onchange = async () => {
+  const all = [...$('file').files];
+  const isAud = x => /\.(m4a|mp3|aac|wav|ogg|opus)$/i.test(x.name) || /^audio\//.test(x.type);
+  const f = all.find(x => !isAud(x)) || all[0]; if (!f) return;
+  const af = all.find(x => x !== f && isAud(x)) || f; // optional small audio file picked with the video
+  if (F) F.stop = true;
+  if (IOS && af === f && f.size > 250 * 1048576) {
+    $('fileInfo').innerHTML = 'الحلقة كبيرة على الجوال. سوّ لها ملف صوت صغير باختصار «استخراج الصوت» (الطريقة تحت الصفحة)، وبعدين اختر الحلقة وملف الصوت مع بعض.';
+    return;
+  }
+  vid.src = URL.createObjectURL(f); $('player').style.display = 'block'; vid.pause(); newTrack();
+  $('fsBtn').disabled = false; $('srtBtn').disabled = true;
+  $('fileInfo').textContent = 'يقرأ صوت الحلقة…';
+  let audio;
+  try {
+    const ctx = new AudioContext({ sampleRate: SR });
+    const ab = await ctx.decodeAudioData(await af.arrayBuffer());
+    audio = ab.getChannelData(0);
+    if (ab.numberOfChannels > 1) { const r = ab.getChannelData(1); audio = audio.map((v, i) => (v + r[i]) / 2); }
+    ctx.close();
+  } catch (e) {
+    $('fileInfo').textContent = 'ما قدر يقرأ صوت هالملف (غالباً MKV). حوّله MP4، أو اختر الحلقة مع ملف صوتها (.m4a) مع بعض.';
+    return;
+  }
+  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, '') };
+  $('fileInfo').textContent = 'يجهز… شغّل الحلقة وقت ما تبي، والترجمة بتسبقك.';
+  try { await ensureWorker(); } catch (e) { $('fileInfo').textContent = 'ما قدر يشغل المترجم هنا. افتح الملف في كروم مو داخل تطبيق Claude.'; return; }
+  processLoop(F);
+};
+function makeWindows(x) {
+  const W = [], n = x.length; let s = 0;
+  while (s < n) {
+    let e = Math.min(n, s + 25 * SR);
+    if (e < n) { // cut at the quietest 0.1s between 15s and 25s
+      let best = e, bestE = Infinity;
+      for (let p = s + 15 * SR; p + 1600 <= s + 25 * SR; p += 800) { const r = rms(x, p, p + 1600); if (r < bestE) { bestE = r; best = p + 800; } }
+      e = best;
+    }
+    W.push({ s, e, done: false }); s = e;
+  }
+  return W;
+}
+function nextWindow(st) {
+  const t = vid.currentTime * SR;
+  return st.wins.find(w => !w.done && w.e > t) || st.wins.find(w => !w.done);
+}
+async function processLoop(st) {
+  while (!st.stop) {
+    const w = nextWindow(st);
+    if (!w) { $('fileInfo').textContent = 'خلصت ترجمة الحلقة كاملة ✓'; $('srtBtn').disabled = false; return; }
+    const chunk = st.audio.slice(w.s, w.e);
+    let segs = [];
+    if (rms(chunk) > 0.004) {
+      try { segs = await runJob(chunk, w.s / SR); }
+      catch (e) { setStatus('خطأ بالترجمة: ' + e.message); await new Promise(r => setTimeout(r, 1500)); }
+    }
+    if (st.stop) return;
+    for (const g of segs) { g.e = Math.min(g.e, w.e / SR + 0.3); if (g.e - g.s < 0.6) g.e = g.s + 0.6; }
+    for (const g of segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} }
+    w.done = true; st.segs.push(...segs); st.segs.sort((a, b) => a.s - b.s);
+    const doneSec = st.wins.filter(x => x.done).reduce((a, x) => a + (x.e - x.s), 0) / SR;
+    $('fileInfo').textContent = `مترجم ${Math.round(100 * doneSec * SR / st.audio.length)}% من الحلقة`;
+    $('srtBtn').disabled = false;
+    if (autoPaused && windowReady(st)) { autoPaused = false; vid.play(); }
+  }
+}
+let autoPaused = false;
+function windowReady(st) { const t = vid.currentTime * SR; const w = st.wins.find(x => t >= x.s && t < x.e); return !w || w.done; }
+(function tick() {
+  if (F && !vid.paused && $('autoPause').checked && !windowReady(F)) { autoPaused = true; vid.pause(); setStatus('⏳ ثواني وتجهز الترجمة…'); }
+  if (F) {
+    const t = vid.currentTime;
+    let seg = null;
+    for (const g of F.segs) { if (g.s <= t && t <= g.e) { seg = g; } if (g.s > t) break; }
+    if ($('subF').dataset.k !== String(seg && seg.s)) { $('subF').dataset.k = String(seg && seg.s); render($('subF'), seg); }
+  }
+  requestAnimationFrame(tick);
+})();
+vid.addEventListener('play', () => { if (autoPaused) autoPaused = false; });
+$('fsBtn').onclick = () => (IOS || !$('player').requestFullscreen) ? vid.webkitEnterFullscreen && vid.webkitEnterFullscreen() : document.fullscreenElement ? document.exitFullscreen() : $('player').requestFullscreen();
+$('srtBtn').onclick = () => {
+  const ts = s => { const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, sc = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, 0)}:${String(m).padStart(2, 0)}:${String(sc).padStart(2, 0)},${String(ms % 1000).padStart(3, 0)}`; };
+  const txt = F.segs.map((g, i) => `${i + 1}\n${ts(g.s)} --> ${ts(g.e)}\n${g.ar || g.en}\n`).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + txt], { type: 'text/plain' })); a.download = (F.name || 'anime') + '.ar.srt'; a.click();
+};
+
+// ---------- LIVE MODE (another tab / site) ----------
+let L = null;
+$('liveStart').onclick = async () => {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include', selfBrowserSurface: 'exclude' });
+  } catch { return; }
+  if (!stream.getAudioTracks().length) { stream.getTracks().forEach(t => t.stop()); alert('ما وصل صوت. اضغط ابدأ مرة ثانية واختر «تبويب Chrome» وعلّم على «مشاركة صوت التبويب».'); return; }
+  $('liveStart').disabled = true; $('liveStop').disabled = false; $('pipBtn').disabled = false;
+  $('subL').textContent = '…يجهز';
+  try { await ensureWorker(); } catch { stopLive(); return; }
+  $('subL').textContent = '';
+  const ctx = new AudioContext({ sampleRate: SR });
+  const wl = `class C extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c[0]){let m;if(c.length>1){m=new Float32Array(c[0].length);for(let k=0;k<m.length;k++)m[k]=(c[0][k]+c[1][k])/2}else m=c[0].slice();this.port.postMessage(m,[m.buffer])}return true}}registerProcessor('cap',C)`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([wl], { type: 'text/javascript' })));
+  const src = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+  const node = new AudioWorkletNode(ctx, 'cap'); const mute = ctx.createGain(); mute.gain.value = 0;
+  src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+  L = { stream, ctx, frames: [], len: 0, speech: false, silent: 0, busy: false, queue: null, start: ctx.currentTime, clearT: 0 };
+  stream.getTracks().forEach(t => t.onended = stopLive);
+  node.port.onmessage = e => onFrame(e.data);
+};
+function onFrame(m) {
+  if (!L) return;
+  L.frames.push(m); L.len += m.length;
+  const loud = rms(m) > 0.012;
+  if (loud) { L.speech = true; L.silent = 0; } else L.silent += m.length;
+  const sec = L.len / SR;
+  if ((L.speech && L.silent > 0.35 * SR && sec > 0.8) || sec > 5.5) flush();
+  else if (!L.speech && sec > 1.5) { L.frames = []; L.len = 0; }
+}
+function flush() {
+  const a = new Float32Array(L.len); let o = 0; for (const f of L.frames) { a.set(f, o); o += f.length; }
+  L.frames = []; L.len = 0; L.speech = false; L.silent = 0;
+  if (L.queue) { const b = new Float32Array(L.queue.length + a.length); b.set(L.queue); b.set(a, L.queue.length); L.queue = b.length > 12 * SR ? b.slice(-12 * SR) : b; }
+  else L.queue = a;
+  pump();
+}
+async function pump() {
+  if (!L || L.busy || !L.queue) return;
+  const a = L.queue; L.queue = null; L.busy = true;
+  try {
+    const segs = await runJob(a, 0);
+    if (L && segs.length) {
+      const seg = { ar: segs.map(s => s.ar).join(' '), en: segs.map(s => s.en).join(' ') };
+      showLive(seg);
+    }
+  } catch (e) { setStatus('خطأ بالترجمة: ' + e.message); }
+  if (L) { L.busy = false; pump(); }
+}
+let pipSub = null;
+function showLive(seg) {
+  render($('subL'), seg); if (pipSub) render(pipSub, seg);
+  clearTimeout(L.clearT);
+  const ms = Math.max(2500, (seg.ar || '').split(/\s+/).length * 420);
+  L.clearT = setTimeout(() => { $('subL').textContent = ''; if (pipSub) pipSub.textContent = ''; }, ms);
+}
+function stopLive() {
+  if (!L) return;
+  L.stream.getTracks().forEach(t => t.stop()); L.ctx.close(); L = null;
+  $('liveStart').disabled = false; $('liveStop').disabled = true; $('pipBtn').disabled = true;
+  $('subL').textContent = '';
+}
+$('liveStop').onclick = stopLive;
+$('pipBtn').onclick = async () => {
+  if (!('documentPictureInPicture' in window)) { alert('حدّث كروم عشان يشتغل الشريط العائم.'); return; }
+  const w = await documentPictureInPicture.requestWindow({ width: 900, height: 130 });
+  w.document.body.style.cssText = 'margin:0;background:#000;color:#fff;font-family:Segoe UI,Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;direction:rtl;height:100vh';
+  const st = w.document.createElement('style'); st.textContent = 'small.en{display:block;font-size:14px;color:#bbb;font-weight:400}'; w.document.head.append(st);
+  pipSub = w.document.createElement('b'); pipSub.style.cssText = `font-size:${$('fsize').value}px;line-height:1.5;padding:0 12px`;
+  w.document.body.append(pipSub);
+  w.addEventListener('pagehide', () => pipSub = null);
+};
+</script>
+</body>
+</html>
