@@ -52,7 +52,8 @@ details{margin-top:8px}code{background:#0f1115;padding:2px 6px;border-radius:5px
       </select></label>
     <label>المترجم
       <select id="engine">
-        <option value="browser">داخل المتصفح (فصحى)</option>
+        <option value="google">بالنت — قوقل (الأدق والأخف)</option>
+        <option value="browser">بدون نت — داخل المتصفح (فصحى)</option>
         <option value="light">خفيف للجوال (فصحى)</option>
         <option value="ollama">Ollama على جهازك (أدق)</option>
       </select></label>
@@ -163,17 +164,29 @@ const JUNK = /(thank(s| you) for watching|subscribe|subtitles by|amara\.org|plea
 
 let F16 = false;
 async function gpu() { try { const ad = navigator.gpu && await navigator.gpu.requestAdapter(); F16 = !!(ad && ad.features.has('shader-f16')); return !!ad; } catch { return false; } }
-// Whisper sometimes loops or slips into another language: keep unique English sentences only
-function clean(t) {
+// Whisper sometimes loops or slips into another language: keep unique sentences in the expected language
+const JA = /[\u3040-\u30ff\u4e00-\u9fff]/;
+function clean(t, ja) {
   const seen = new Set(), out = [];
-  for (let x of t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/)) {
+  for (let x of t.replace(/\s+/g, ' ').split(/(?<=[.!?。！？])\s*/)) {
     x = x.replace(/^[-–\s]+/, '').trim();
-    const k = x.toLowerCase().replace(/[^a-z']/g, '');
+    const k = x.toLowerCase().replace(/[\s.,!?'"。、！？「」『』…〜~\-–]/g, '');
     if (!k || seen.has(k)) continue;
-    if (/[À-ɏ¿¡]/.test(x)) continue; // accented letters = not English
+    if (ja ? !JA.test(x) : (/[À-ɏ¿¡]/.test(x) || !/[a-z]/i.test(x))) continue;
     seen.add(k); out.push(x);
   }
-  return out.slice(0, 3).join(' ');
+  return out.slice(0, 3).join(ja ? '' : ' ');
+}
+async function google(text) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await realFetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=ar&dt=t&q=' + encodeURIComponent(text));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      return j[0].map(p => p[0]).join('').trim();
+    } catch (e) { post({ type: 'net' }); await sleep(1500 * (i + 1)); }
+  }
+  throw new Error('ترجمة قوقل ما ردّت. تأكد إن النت شغال');
 }
 
 async function load(c) {
@@ -206,13 +219,17 @@ async function ollama(text, prev) {
 
 let lastEn = '';
 async function job({ id, audio, offset, dur }) {
-  const out = await asr(audio, { language: 'japanese', task: 'translate', return_timestamps: true });
+  const ja = cfg.engine === 'google';
+  const out = await asr(audio, { language: 'japanese', task: ja ? 'transcribe' : 'translate', return_timestamps: true });
   let segs = (out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, dur], text: out.text }])
-    .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: clean(c.text || '') }))
-    .filter(x => x.en && /[a-z]/i.test(x.en) && !JUNK.test(x.en));
+    .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: clean(c.text || '', ja) }))
+    .filter(x => x.en && !JUNK.test(x.en));
   segs = segs.filter((x, i) => i === 0 || x.en !== segs[i - 1].en);
   if (segs.length) {
-    if (cfg.engine === 'ollama') {
+    if (ja) {
+      const r = await Promise.all(segs.map(x => google(x.en)));
+      r.forEach((t, i) => segs[i].ar = t);
+    } else if (cfg.engine === 'ollama') {
       for (const x of segs) { x.ar = await ollama(x.en, lastEn); lastEn = x.en; }
     } else if (cfg.engine === 'light') {
       const r = await mt(segs.map(x => '>>ara<< ' + x.en), { max_new_tokens: 128 });
@@ -266,6 +283,7 @@ try { const s = JSON.parse(localStorage.getItem('animeTr') || '{}'); for (const 
 document.querySelectorAll('select,input[type=text],input[type=checkbox]').forEach(el => el.addEventListener('change', () => {
   try { const s = {}; ['quality', 'engine', 'dialect', 'omodel', 'fsize', 'showEn', 'autoPause'].forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('animeTr', JSON.stringify(s)); } catch {}
 }));
+try { if (!localStorage.getItem('animeTrV3')) { $('engine').value = 'google'; localStorage.setItem('animeTrV3', '1'); } } catch {}
 syncUI();
 
 // ---------- worker ----------
@@ -353,7 +371,7 @@ $('file').onchange = async () => {
     $('fileInfo').textContent = 'ما قدر يقرأ صوت هالملف (غالباً MKV). حوّله MP4، أو اختر الحلقة مع ملف صوتها (.m4a) مع بعض.';
     return;
   }
-  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr2:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
+  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr3:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
   try { // resume an episode translated before (saved after every part)
     const sv = JSON.parse(localStorage.getItem(F.key) || 'null');
     if (sv && sv.n === F.wins.length) { sv.done.forEach(i => F.wins[i] && (F.wins[i].done = true)); F.segs = sv.segs; for (const g of F.segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} } }
