@@ -83,6 +83,7 @@ details{margin-top:8px}code{background:#0f1115;padding:2px 6px;border-radius:5px
     <button class="sec" id="fsBtn" disabled>ملء الشاشة</button>
     <button class="sec" id="srtBtn" disabled>حفظ ملف الترجمة SRT</button>
   </div>
+  <div class="mut" id="dbg" style="font-size:12px;opacity:.8"></div>
   <div class="mut" id="fileInfo">الصفحة تترجم الحلقة قدّام قبل ما توصلها، فالترجمة تطلع مع الكلام بالضبط.</div>
   <details class="mut" id="iosHelp"><summary>الحلقة كبيرة؟ (طريقة الآيفون)</summary>
     افتح تطبيق <b>الاختصارات</b> ← اختصار جديد ← أضف «ترميز الوسائط» (Encode Media) وفعّل <b>«صوت فقط»</b> ← بعده «حفظ الملف». سمّه «استخراج الصوت» وفعّل «إظهار في ورقة المشاركة».
@@ -224,11 +225,12 @@ async function job({ id, audio, offset, dur }) {
   let segs = (out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, dur], text: out.text }])
     .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: clean(c.text || '', ja) }))
     .filter(x => x.en && !JUNK.test(x.en));
+  if (!segs.length && out.text) { const t = clean(out.text, ja); if (t && !JUNK.test(t)) segs = [{ s: offset, e: offset + Math.min(dur, 6), en: t }]; }
   segs = segs.filter((x, i) => i === 0 || x.en !== segs[i - 1].en);
+  post({ type: 'heard', text: (out.text || '').trim().slice(0, 80), n: segs.length });
   if (segs.length) {
     if (ja) {
-      const r = await Promise.all(segs.map(x => google(x.en)));
-      r.forEach((t, i) => segs[i].ar = t);
+      for (const x of segs) { x.ar = await google(x.en); await sleep(150); }
     } else if (cfg.engine === 'ollama') {
       for (const x of segs) { x.ar = await ollama(x.en, lastEn); lastEn = x.en; }
     } else if (cfg.engine === 'light') {
@@ -295,6 +297,7 @@ function ensureWorker() {
   loadingP = new Promise((res, rej) => {
     worker.onmessage = e => {
       const m = e.data;
+      if (m.type === 'heard') { $('dbg').textContent = 'آخر شي سمعه: ' + (m.text || '(ما فيه كلام)') + ' — ' + m.n + ' جملة'; return; }
       if (m.type === 'net') { setStatus('📶 النت انقطع… اللي نزل محفوظ، وبيكمل لحاله أول ما يرجع'); return; }
       if (m.type === 'progress') {
         progFiles[m.file] = [m.loaded, m.total];
@@ -371,7 +374,7 @@ $('file').onchange = async () => {
     $('fileInfo').textContent = 'ما قدر يقرأ صوت هالملف (غالباً MKV). حوّله MP4، أو اختر الحلقة مع ملف صوتها (.m4a) مع بعض.';
     return;
   }
-  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr3:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
+  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr5:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
   try { // resume an episode translated before (saved after every part)
     const sv = JSON.parse(localStorage.getItem(F.key) || 'null');
     if (sv && sv.n === F.wins.length) { sv.done.forEach(i => F.wins[i] && (F.wins[i].done = true)); F.segs = sv.segs; for (const g of F.segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} } }
@@ -405,16 +408,22 @@ async function processLoop(st) {
     let segs = [];
     if (rms(chunk) > 0.004) {
       try { segs = await runJob(chunk, w.s / SR); }
-      catch (e) { setStatus('خطأ بالترجمة: ' + e.message); await new Promise(r => setTimeout(r, 1500)); }
+      catch (e) { // never mark a failed part as done: retry it
+        w.fails = (w.fails || 0) + 1;
+        $('fileInfo').textContent = '⚠️ خطأ: ' + e.message + ' — يعيد المحاولة…';
+        await new Promise(r => setTimeout(r, 3000));
+        if (w.fails < 5) continue;
+        w.skip = true;
+      }
     }
     if (st.stop) return;
     for (const g of segs) { g.e = Math.min(g.e, w.e / SR + 0.3); if (g.e - g.s < 0.6) g.e = g.s + 0.6; }
     for (const g of segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} }
     w.done = true; st.segs.push(...segs); st.segs.sort((a, b) => a.s - b.s);
-    try { localStorage.setItem(st.key, JSON.stringify({ n: st.wins.length, done: st.wins.map((x, i) => x.done ? i : -1).filter(i => i >= 0), segs: st.segs })); } catch {}
+    try { localStorage.setItem(st.key, JSON.stringify({ n: st.wins.length, done: st.wins.map((x, i) => x.done && !x.skip ? i : -1).filter(i => i >= 0), segs: st.segs })); } catch {}
     if ($('status').textContent.startsWith('⏳')) setStatus('جاهز ✓');
     const doneSec = st.wins.filter(x => x.done).reduce((a, x) => a + (x.e - x.s), 0) / SR;
-    $('fileInfo').textContent = `مترجم ${Math.round(100 * doneSec * SR / st.audio.length)}% من الحلقة`;
+    $('fileInfo').textContent = `مترجم ${Math.round(100 * doneSec * SR / st.audio.length)}% من الحلقة — جاهز ${st.segs.length} جملة` + (st.segs.length ? ` (آخر وحدة عند ${Math.floor(st.segs[st.segs.length - 1].s / 60)}:${String(Math.floor(st.segs[st.segs.length - 1].s % 60)).padStart(2, '0')})` : '');
     $('srtBtn').disabled = false;
     if (autoPaused && windowReady(st)) { autoPaused = false; vid.play(); }
   }
