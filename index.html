@@ -340,7 +340,11 @@ $('file').onchange = async () => {
     $('fileInfo').textContent = 'ما قدر يقرأ صوت هالملف (غالباً MKV). حوّله MP4، أو اختر الحلقة مع ملف صوتها (.m4a) مع بعض.';
     return;
   }
-  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, '') };
+  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
+  try { // resume an episode translated before (saved after every part)
+    const sv = JSON.parse(localStorage.getItem(F.key) || 'null');
+    if (sv && sv.n === F.wins.length) { sv.done.forEach(i => F.wins[i] && (F.wins[i].done = true)); F.segs = sv.segs; for (const g of F.segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} } }
+  } catch {}
   $('fileInfo').textContent = 'يجهز… شغّل الحلقة وقت ما تبي، والترجمة بتسبقك.';
   try { await ensureWorker(); } catch (e) { $('fileInfo').textContent = 'وقف التجهيز: ' + (e && e.message || e) + ' — حدّث الصفحة (F5) واختر الحلقة، وبيكمل من حيث وقف.'; return; }
   processLoop(F);
@@ -376,6 +380,8 @@ async function processLoop(st) {
     for (const g of segs) { g.e = Math.min(g.e, w.e / SR + 0.3); if (g.e - g.s < 0.6) g.e = g.s + 0.6; }
     for (const g of segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} }
     w.done = true; st.segs.push(...segs); st.segs.sort((a, b) => a.s - b.s);
+    try { localStorage.setItem(st.key, JSON.stringify({ n: st.wins.length, done: st.wins.map((x, i) => x.done ? i : -1).filter(i => i >= 0), segs: st.segs })); } catch {}
+    if ($('status').textContent.startsWith('⏳')) setStatus('جاهز ✓');
     const doneSec = st.wins.filter(x => x.done).reduce((a, x) => a + (x.e - x.s), 0) / SR;
     $('fileInfo').textContent = `مترجم ${Math.round(100 * doneSec * SR / st.audio.length)}% من الحلقة`;
     $('srtBtn').disabled = false;
