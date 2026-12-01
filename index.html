@@ -47,8 +47,8 @@ details{margin-top:8px}code{background:#0f1115;padding:2px 6px;border-radius:5px
   <div class="row">
     <label>الدقة
       <select id="quality">
-        <option value="small">دقيق (أنصح فيه)</option>
-        <option value="base">سريع (للأجهزة الضعيفة)</option>
+        <option value="base">عادي (مجرّب ✓ أنصح فيه)</option>
+        <option value="small">كبير (تجريبي، ممكن ما يطلع كلام)</option>
       </select></label>
     <label>المترجم
       <select id="engine">
@@ -285,7 +285,7 @@ try { const s = JSON.parse(localStorage.getItem('animeTr') || '{}'); for (const 
 document.querySelectorAll('select,input[type=text],input[type=checkbox]').forEach(el => el.addEventListener('change', () => {
   try { const s = {}; ['quality', 'engine', 'dialect', 'omodel', 'fsize', 'showEn', 'autoPause'].forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('animeTr', JSON.stringify(s)); } catch {}
 }));
-try { if (!localStorage.getItem('animeTrV3')) { $('engine').value = 'google'; localStorage.setItem('animeTrV3', '1'); } } catch {}
+try { if (!localStorage.getItem('animeTrV4')) { $('engine').value = 'google'; $('quality').value = 'base'; localStorage.setItem('animeTrV4', '1'); } } catch {}
 syncUI();
 
 // ---------- worker ----------
