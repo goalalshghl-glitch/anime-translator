@@ -161,13 +161,26 @@ self.fetch = async (input, init) => {
 };
 const JUNK = /(thank(s| you) for watching|subscribe|subtitles by|amara\.org|please like|see you next time|♪+$)/i;
 
-async function gpu() { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; } }
+let F16 = false;
+async function gpu() { try { const ad = navigator.gpu && await navigator.gpu.requestAdapter(); F16 = !!(ad && ad.features.has('shader-f16')); return !!ad; } catch { return false; } }
+// Whisper sometimes loops or slips into another language: keep unique English sentences only
+function clean(t) {
+  const seen = new Set(), out = [];
+  for (let x of t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/)) {
+    x = x.replace(/^[-–\s]+/, '').trim();
+    const k = x.toLowerCase().replace(/[^a-z']/g, '');
+    if (!k || seen.has(k)) continue;
+    if (/[À-ɏ¿¡]/.test(x)) continue; // accented letters = not English
+    seen.add(k); out.push(x);
+  }
+  return out.slice(0, 3).join(' ');
+}
 
 async function load(c) {
   cfg = c;
   const g = await gpu();
   const id = c.quality === 'base' ? 'onnx-community/whisper-base' : 'onnx-community/whisper-small';
-  const opt = g ? { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' } } : { dtype: 'q8' };
+  const opt = g ? { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: F16 ? 'fp16' : 'fp32' } } : { dtype: 'q8' };
   curLabel = 'نموذج الاستماع';
   asr = await pipeline('automatic-speech-recognition', id, { ...opt, progress_callback: prog('نموذج الاستماع') });
   curLabel = 'نموذج الترجمة';
@@ -195,7 +208,7 @@ let lastEn = '';
 async function job({ id, audio, offset, dur }) {
   const out = await asr(audio, { language: 'japanese', task: 'translate', return_timestamps: true });
   let segs = (out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, dur], text: out.text }])
-    .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: (c.text || '').trim() }))
+    .map(c => ({ s: offset + (c.timestamp[0] ?? 0), e: offset + (c.timestamp[1] ?? dur), en: clean(c.text || '') }))
     .filter(x => x.en && /[a-z]/i.test(x.en) && !JUNK.test(x.en));
   segs = segs.filter((x, i) => i === 0 || x.en !== segs[i - 1].en);
   if (segs.length) {
@@ -340,7 +353,7 @@ $('file').onchange = async () => {
     $('fileInfo').textContent = 'ما قدر يقرأ صوت هالملف (غالباً MKV). حوّله MP4، أو اختر الحلقة مع ملف صوتها (.m4a) مع بعض.';
     return;
   }
-  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
+  F = { audio, wins: makeWindows(audio), segs: [], stop: false, name: f.name.replace(/\.[^.]+$/, ''), key: 'tr2:' + f.name + ':' + f.size + ':' + $('quality').value + ':' + $('engine').value };
   try { // resume an episode translated before (saved after every part)
     const sv = JSON.parse(localStorage.getItem(F.key) || 'null');
     if (sv && sv.n === F.wins.length) { sv.done.forEach(i => F.wins[i] && (F.wins[i].done = true)); F.segs = sv.segs; for (const g of F.segs) { try { track.addCue(new VTTCue(g.s, g.e, g.ar || g.en)); } catch {} } }
